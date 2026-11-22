@@ -6,3 +6,7 @@ __pycache__/
 keys/*_private.pem
 *.wav
 *.enc
+captures/
+inbox/
+securevoice_gui.json
+node_modules/
