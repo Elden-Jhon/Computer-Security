@@ -33,20 +33,56 @@ Each direction uses its own session keys, so a packet cannot be reflected back a
 
 ```
 securevoice/
-  crypto_layers.py   the 3 layers (done)
-  keygen.py          make an RSA key pair per laptop (done)
-  demo_local.py      one-machine demo incl. 3 active attacks (done)
-  protocol.py        length-prefixed TCP frames (done)
-  node.py            listener + sender, full duplex (done)
-  audio.py           record / play / test-tone WAV (done)
-  cli.py             command-line app for each laptop (done)
-  ...                GUI, MITM attack scripts (next steps)
-tests/               unit tests (pytest)
+  crypto_layers.py   the 3 layers: RSA handshake, AES-256-CBC, HMAC-SHA256
+  protocol.py        length-prefixed TCP frames
+  node.py            listener + sender, full duplex
+  audio.py           record / play / test-tone WAV
+  keygen.py          RSA key pair per laptop
+  cli.py             command-line app for Laptop 1 / Laptop 3
+  gui.py             desktop app (CustomTkinter): role picker, endpoint and MITM views
+  selftest.py        built-in end-to-end check (SecureVoice --selftest)
+  paths.py           where keys / inbox / captures are stored
+  icons.py           app icons drawn with Pillow
+packaging/           PyInstaller spec, icon, build_windows.bat, build.sh
+.github/workflows/   builds the Windows / macOS / Linux executables
+  mitm.py            Laptop 2: relay + passive and active attacks
+  cryptanalysis.py   entropy, chi-square, pattern, brute-force, traffic analysis
+  demo_local.py      one-machine demo of the layers and 3 attacks
+tests/               47 pytest cases (27 unit, 20 integration incl. 3-node MITM)
+docs/
+  LIVE_RUN_GUIDE.md             step-by-step guide for the 3-laptop demo
+  SecureVoice_IEEE_Paper.docx   paper (IEEE conference format)
+  SecureVoice_Presentation.pptx 10-slide presentation
+  experiments.py                reproduces docs/results.json and the charts
+  figures/                      charts, diagrams, GUI screenshots, demo GIF
 keys/                RSA keys (private keys are git-ignored)
-docs/                paper, slides, diagrams
 ```
 
-## Quick start
+## Download and run (no Python needed)
+
+SecureVoice ships as **one executable file** with Python and every library inside it.
+
+1. Open the repository's **Releases** page (or the latest run under **Actions → build-executables
+   → Artifacts**) and download `SecureVoice-Windows.zip` (or `-macOS.zip` / `-Linux.tar.gz`).
+2. Unzip and double-click **SecureVoice.exe**. Windows SmartScreen may say *"Windows protected your PC"*
+   because the file is not code-signed: click **More info → Run anyway**. On macOS: right-click → **Open**.
+3. Choose **Voice endpoint** (Laptop 1 / 3) or **Man in the middle** (Laptop 2).
+   **Run self-test** on the start screen checks the whole system on that laptop in ~15 seconds.
+
+Keys, received messages and captures are stored in a `SecureVoice` folder in your home folder
+(for example `C:\Users\<you>\SecureVoice`). The **Data folder** button opens it.
+
+### Building the executable
+
+GitHub builds it automatically: every push to `main` runs `.github/workflows/build.yml` on Windows,
+macOS and Linux, runs the tests, builds with PyInstaller, runs the built app's `--selftest`, and
+uploads the result. Pushing a tag (`git tag v1.0 && git push origin v1.0`) also attaches the files
+to a GitHub Release.
+
+To build by hand: `packaging\build_windows.bat` on Windows, `packaging/build.sh` on macOS/Linux
+(only the person building needs Python). PyInstaller can only build for the OS it runs on.
+
+## Quick start (from source)
 
 ```bash
 git clone https://github.com/Marwan-Ismail13/Computer-Security
@@ -54,42 +90,51 @@ cd Computer-Security
 python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 
-python -m pytest -v                  # unit tests
+python -m pytest -q                  # 47 tests
 python -m securevoice.demo_local     # see encryption + attacks being blocked
-python -m securevoice.keygen laptop1 # generate keys; copy *_public.pem to the other laptop
+python -m securevoice.gui            # desktop app (role picker)
+python -m securevoice.gui --mitm     # straight to the attacker view (Laptop 2)
+python -m securevoice.selftest       # 3-node self-test incl. every attack
 ```
 
-## Running on the laptops
+## Running on the 3 laptops
 
-1. On **every** laptop: `python -m securevoice.keygen <name>` (e.g. `laptop1`, `laptop3`).
-2. Copy each `*_public.pem` to the other laptop's `keys/` folder (never copy `*_private.pem`).
-   Compare the printed fingerprints by voice/chat.
-3. All laptops on the same Wi-Fi/hotspot. Find each IP with `ipconfig` (Windows) or `ip a` (Linux).
-4. Start the app on each laptop (Windows may ask to allow Python through the firewall: allow **Private** networks):
+Full walkthrough for each of the three people: **[docs/LIVE_RUN_GUIDE.md](docs/LIVE_RUN_GUIDE.md)**.
 
-```bash
-# Laptop 3 (destination)                         # Laptop 1 (source)
-python -m securevoice.cli run --name laptop3 \   python -m securevoice.cli run --name laptop1 \
-  --peer-pub keys/laptop1_public.pem \             --peer-pub keys/laptop3_public.pem \
-  --peer-host <LAPTOP1_IP> --play                  --peer-host <LAPTOP3_IP> --play
-```
-Then type `t` (test tone), `r` (record 60 s) or `f file.wav`. Both laptops can send and receive.
-In the final 3-laptop test, the source's `--peer-host` is the **MITM laptop's IP** (the MITM forwards to the destination).
+In short: Laptops 1 and 3 generate keys in the GUI, swap `*_public.pem` files and compare
+fingerprints aloud. Laptop 2 starts the MITM relay with both IPs. Laptop 1 sends to
+`<Laptop 2 IP>:12347` and Laptop 3 sends to `<Laptop 2 IP>:12348`; the MITM forwards each to
+the other laptop's port 12347 and attacks in the selected mode
+(pass, tamper, replay, inject, key swap, drop).
+
+## MITM attacks
+
+| Mode / action | Kind | What happens | Result at destination |
+|---|---|---|---|
+| pass + Analyze | passive | entropy, chi-square, repeated blocks, size leak, ciphertext played as audio | nothing learned except size/timing |
+| Brute force | passive | known-plaintext ("RIFF....WAVE") AES-256 key search | ~10^64 years |
+| tamper | active | flip 1 bit in the ciphertext | IntegrityError |
+| replay | active | send the same packet twice | ReplayError (1 copy kept) |
+| inject | active | add a forged packet | IntegrityError |
+| keyswap | active | replace the handshake with MITM keys | HandshakeError |
+| Replay session | active | replay a recorded handshake on a new connection | HandshakeError |
+| drop | active | swallow packets | message lost (DoS, cannot be prevented by crypto) |
 
 ## Roadmap
 
 - [x] Choose algorithms, project structure, README
 - [x] Crypto layers (RSA handshake, AES-CBC, HMAC-SHA256, replay protection)
-- [x] Unit tests (18 cases) + network integration tests (9 cases)
+- [x] Unit tests (27 cases)
 - [x] TCP networking with framing, both directions, replay-proof handshake
 - [x] Audio record / play (`sounddevice`) and command-line app
-- [ ] Related articles (2-3 IEEE/ACM papers)
-- [ ] GUI (`tkinter`)
-- [ ] Integration tests
-- [ ] MITM laptop: passive attack (sniffing, brute force, statistical analysis)
-- [ ] MITM laptop: active attack (modify, replay, inject)
-- [ ] Final test on 3 laptops with 1 minute voice messages
-- [ ] PowerPoint (5-10 slides) and IEEE-format paper
+- [x] Related articles (12 references in the paper)
+- [x] GUI (CustomTkinter, light/dark) for endpoints and MITM
+- [x] Standalone executables (PyInstaller) for Windows, macOS, Linux + built-in self-test
+- [x] Integration tests (20 cases, incl. 3-node source → MITM → destination)
+- [x] MITM laptop: passive attack (sniffing, statistics, pattern, brute force, traffic analysis)
+- [x] MITM laptop: active attack (tamper, replay, inject, key swap, session replay, drop)
+- [ ] Final test on 3 laptops with 1 minute voice messages (see docs/LIVE_RUN_GUIDE.md)
+- [x] PowerPoint (10 slides) and IEEE-format paper (fill in live results + partner name)
 - [ ] Submit 2 days before the discussion
 
 ## Security notes / limitations
