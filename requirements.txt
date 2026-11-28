@@ -2,5 +2,6 @@ cryptography>=42.0
 pytest>=8.0
 numpy>=1.26
 sounddevice>=0.4
-# Added in later steps:
-# matplotlib>=3.8       (charts for the paper and slides)
+matplotlib>=3.8      # optional: charts (MITM histogram, docs/experiments.py)
+customtkinter==5.2.2   # modern GUI
+Pillow>=10.0          # icons in the GUI

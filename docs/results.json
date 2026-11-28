@@ -1,0 +1,93 @@
+{
+  "input": "synthetic speech-like signal, 60 s, 16 kHz mono 16-bit",
+  "timing_ms": {
+    "rsa_handshake_create": 1.73,
+    "rsa_handshake_verify_unwrap": 0.95,
+    "aes_hmac_encrypt_60s": 3.5,
+    "hmac_verify_aes_decrypt_60s": 2.49
+  },
+  "sizes": {
+    "plaintext_bytes": 1920044,
+    "packet_bytes": 1920104,
+    "overhead_bytes": 60,
+    "handshake_bytes": 512
+  },
+  "statistics": {
+    "plaintext_audio": {
+      "entropy_bits_per_byte": 6.7954,
+      "chi_square": 13533717.8,
+      "serial_correlation": 0.0598,
+      "repeated_16B_blocks": 0
+    },
+    "ciphertext": {
+      "entropy_bits_per_byte": 7.9999,
+      "chi_square": 219.5,
+      "serial_correlation": 0.0001,
+      "repeated_16B_blocks": 0
+    },
+    "chi_square_critical_255df_alpha_0.05": 293.25
+  },
+  "same_plaintext_three_times_distinct_first_blocks": true,
+  "bruteforce": {
+    "reduced_keyspace": [
+      {
+        "unknown_bits": 8,
+        "runs": 6,
+        "mean_tries": 139,
+        "mean_seconds": 0.0007,
+        "found": true
+      },
+      {
+        "unknown_bits": 10,
+        "runs": 6,
+        "mean_tries": 651,
+        "mean_seconds": 0.0033,
+        "found": true
+      },
+      {
+        "unknown_bits": 12,
+        "runs": 6,
+        "mean_tries": 1695,
+        "mean_seconds": 0.0083,
+        "found": true
+      },
+      {
+        "unknown_bits": 14,
+        "runs": 6,
+        "mean_tries": 8720,
+        "mean_seconds": 0.0576,
+        "found": true
+      },
+      {
+        "unknown_bits": 16,
+        "runs": 6,
+        "mean_tries": 37628,
+        "mean_seconds": 0.1954,
+        "found": true
+      },
+      {
+        "unknown_bits": 18,
+        "runs": 6,
+        "mean_tries": 165608,
+        "mean_seconds": 0.8525,
+        "found": true
+      },
+      {
+        "unknown_bits": 20,
+        "runs": 6,
+        "mean_tries": 495772,
+        "mean_seconds": 2.4918,
+        "found": true
+      }
+    ],
+    "keys_per_second": 168673,
+    "full_256_found": false,
+    "years_avg_2^128": 3.1963988340753433e+25,
+    "years_avg_2^256": 1.0876781608824859e+64
+  },
+  "active_attacks_local": {
+    "bit_flip": "IntegrityError",
+    "replay": "ReplayError",
+    "truncation": "IntegrityError"
+  }
+}
