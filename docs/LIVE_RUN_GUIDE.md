@@ -1,12 +1,12 @@
 # Live 3-laptop run: step-by-step guide
 
-Three people, three laptops:
+Three people, three laptops, **one file**: `SecureVoice.exe` (nothing else to install).
 
-| Laptop | Role | Runs |
+| Laptop | Role | In the app choose |
 |---|---|---|
-| **Laptop 1** | Source (talks first) | `python -m securevoice.gui` |
-| **Laptop 2** | Man in the middle (attacker) | `python -m securevoice.gui --mitm` |
-| **Laptop 3** | Destination (listens, replies) | `python -m securevoice.gui` |
+| **Laptop 1** | Source (talks first) | **Voice endpoint** |
+| **Laptop 2** | Man in the middle (attacker) | **Man in the middle** |
+| **Laptop 3** | Destination (listens, replies) | **Voice endpoint** |
 
 Both voice laptops send **only to Laptop 2's IP**. Laptop 2 relays to the real destination
 and attacks the traffic on the way.
@@ -16,59 +16,42 @@ Laptop 1 --(to L2:12347)--> Laptop 2 --(to L3:12347)--> Laptop 3
 Laptop 1 <--(to L1:12347)-- Laptop 2 <--(to L2:12348)-- Laptop 3
 ```
 
-Every command line below is a command line terminal (Windows: **PowerShell**,
-macOS/Linux: **Terminal**) opened **inside the project folder**.
-
 ---
 
-## Part A - The day before (all three laptops, ~15 min)
+## Part A - The day before (all three laptops, ~5 min)
 
-1. **Install Python 3.10 or newer** from python.org. On Windows tick **"Add python.exe to PATH"**
-   and keep **"tcl/tk and IDLE"** ticked (that is the GUI library).
-   Linux only: `sudo apt install python3-tk python3-venv libportaudio2`.
-2. **Get the code:**
-   ```bash
-   git clone https://github.com/Marwan-Ismail13/Computer-Security
-   cd Computer-Security
-   ```
-3. **Create the environment and install packages:**
-   ```bash
-   python -m venv .venv
-   .venv\Scripts\activate          # Windows
-   source .venv/bin/activate       # macOS / Linux
-   pip install -r requirements.txt
-   ```
-   Every time you open a new terminal later: `cd Computer-Security`, then the `activate` line again.
-4. **Check that everything works on this laptop alone:**
-   ```bash
-   python -m pytest -q             # expect: 47 passed
-   python -m securevoice.demo_local
-   ```
-5. **Check the GUI opens:** `python -m securevoice.gui` (close it again).
-6. **Laptops 1 and 3 only - check the microphone and speaker:** record a few seconds in any
-   voice-recorder app and play it back. On Windows, make sure desktop apps may use the microphone
+1. **Download** `SecureVoice-Windows.zip` from the GitHub repo:
+   *Releases* (right side of the repo page), or *Actions → build-executables → latest run → Artifacts*.
+   macOS: `SecureVoice-macOS.zip`. Linux: `SecureVoice-Linux.tar.gz`.
+2. **Unzip** it anywhere (Desktop is fine) and double-click **SecureVoice.exe**.
+   - Windows *"Windows protected your PC"* → **More info → Run anyway** (the file is not code-signed).
+   - macOS: right-click the app → **Open** → **Open**.
+   - First start takes a few seconds while it unpacks.
+3. On the start screen click **Run self-test**. After ~15 s you should see **All checks passed**.
+   This proves encryption, networking, every attack and the audio library work on that laptop.
+4. **Laptops 1 and 3 - microphone check:** record a few seconds in any voice-recorder app and play it
+   back. On Windows allow desktop apps to use the microphone
    (Settings > Privacy & security > Microphone > "Let desktop apps access your microphone").
 
+Everything the app saves goes into the **SecureVoice** folder in your user folder
+(`C:\Users\<you>\SecureVoice`): `keys`, `inbox`, `captures`. The **Data folder** button opens it.
+
 ---
 
-## Part B - Keys (Laptops 1 and 3, ~5 min, can be done the day before)
+## Part B - Keys (Laptops 1 and 3, ~3 min, can be done the day before)
 
 Laptop 2 needs **no keys**: it is the attacker and is not supposed to have any.
 
 **Laptop 1**
-1. `python -m securevoice.gui`
-2. *This laptop:* type `laptop1`, click **Generate keys**.
-   This creates `keys/laptop1_private.pem` (secret, never share) and `keys/laptop1_public.pem`.
-3. Send `keys/laptop1_public.pem` to Laptop 3 (USB stick, WhatsApp, email, all fine,
-   public keys are public). **Never send the `_private.pem` file.**
+1. Open **Voice endpoint**. Under *Identity* type `laptop1`, click **Generate keys**.
+   Your fingerprint appears under *Fingerprints → Mine*.
+2. Click **Export public**, save `laptop1_public.pem` somewhere, and send that file to Laptop 3
+   (USB stick, WhatsApp, email: all fine, public keys are public). The private key never leaves the app's folder.
 
-**Laptop 3**
-1. `python -m securevoice.gui`
-2. *This laptop:* type `laptop3`, click **Generate keys**.
-3. Send `keys/laptop3_public.pem` to Laptop 1.
+**Laptop 3**: the same with `laptop3`; send `laptop3_public.pem` to Laptop 1.
 
-**Both**: put the file you received into your own `keys/` folder.
-The fingerprints are compared in Part D.
+**Both**: in *Connection* click **Import…** and pick the file you received.
+The *Peer* fingerprint appears in the sidebar.
 
 ---
 
@@ -77,17 +60,17 @@ The fingerprints are compared in Part D.
 1. **Join the same network.** A phone hotspot is the safest choice: campus Wi-Fi often blocks
    laptop-to-laptop traffic ("client isolation").
 2. **Find your IP address and write it on the board:**
-   - Windows: `ipconfig` → *Wireless LAN adapter Wi-Fi* → **IPv4 Address** (e.g. `192.168.43.20`)
-   - macOS: `ipconfig getifaddr en0` · Linux: `hostname -I`
+   Windows: open *Command Prompt* → `ipconfig` → *Wireless LAN adapter Wi-Fi* → **IPv4 Address**.
+   macOS: `ipconfig getifaddr en0` in Terminal. Linux: `hostname -I`.
 
    | Laptop 1 IP | Laptop 2 IP | Laptop 3 IP |
    |---|---|---|
    | ______ | ______ | ______ |
-3. **Ping test** (Laptop 2 pings the others, the others ping Laptop 2):
-   `ping <other IP>` - you should see replies. If not: same hotspot? firewall? (below)
-4. **Firewall (Windows):** the first time the GUI starts listening, Windows asks to allow Python.
-   Tick **Private networks** and click **Allow**. If you missed it, set the hotspot as a
-   *Private* network or allow Python in *Windows Defender Firewall > Allow an app*.
+3. **Ping test**: Laptop 2 runs `ping <Laptop 1 IP>` and `ping <Laptop 3 IP>`; you should see replies.
+4. **Firewall (Windows):** the first time you click *Start listening* / *Start relay*, Windows asks
+   whether SecureVoice may use the network. Tick **Private networks** and click **Allow**.
+   (Missed it? Set the hotspot to *Private* in Wi-Fi settings, or allow SecureVoice in
+   *Windows Security → Firewall → Allow an app*.)
 
 ---
 
@@ -95,78 +78,66 @@ The fingerprints are compared in Part D.
 
 Start **Laptop 2 first**, then Laptop 3, then Laptop 1.
 
-### Laptop 2 - MITM
-1. `python -m securevoice.gui --mitm`
-2. *Laptop 1 IP* = Laptop 1's IP, *Laptop 3 IP* = Laptop 3's IP.
-   Leave ports at **12347** (L1 → L3) and **12348** (L3 → L1).
-3. Attack mode: **Pass**. Click **Start relay**. The status turns to *Relaying :12347 and :12348*.
+### Laptop 2 - Man in the middle
+1. Open SecureVoice → **Man in the middle**.
+2. Sidebar *Relay*: *Laptop 1 IP*, *Laptop 3 IP*; leave the ports at **12347** (L1 → L3) and **12348** (L3 → L1).
+3. Attack mode **Pass**, then **Start relay**. The badge turns amber: *Relaying :12347 and :12348*.
 
 ### Laptop 3 - destination
-1. `python -m securevoice.gui`
-2. *This laptop* `laptop3` · *Peer public key* `keys/laptop1_public.pem`
-   · *Send to (IP)* = **Laptop 2's IP** · *port* **12348** · *listen* **12347**
-3. Click **Start** → status *Listening on :12347*. Tick **Play automatically**.
+1. **Voice endpoint**, name `laptop3` (keys already made, peer key imported).
+2. *Connection*: **Send to (IP)** = **Laptop 2's IP**, **Port 12348**, **Listen 12347**.
+3. **Start listening** → green badge *Listening on :12347*. Leave **Auto-play** on.
 
 ### Laptop 1 - source
-1. `python -m securevoice.gui`
-2. *This laptop* `laptop1` · *Peer public key* `keys/laptop3_public.pem`
-   · *Send to (IP)* = **Laptop 2's IP** · *port* **12347** · *listen* **12347**
-3. Click **Start**.
+1. **Voice endpoint**, name `laptop1`.
+2. *Connection*: **Send to (IP)** = **Laptop 2's IP**, **Port 12347**, **Listen 12347**.
+3. **Start listening**.
 
 ### Laptops 1 and 3 - compare fingerprints (out of band)
-Laptop 1 reads its **My fingerprint** aloud (first and last 8 pairs are enough);
-Laptop 3 checks it matches its **Peer fingerprint**. Then the other way round.
-Say it on the slide/demo: *"this is how we stop the MITM from swapping keys."*
+Laptop 1 reads its **Mine** fingerprint aloud (4 short lines); Laptop 3 checks it matches its
+**Peer** fingerprint. Then the other way round. Say on the demo:
+*"this is how we stop the MITM from swapping keys."*
 
-> The app remembers these settings in `securevoice_gui.json`, so next time you only press Start.
+> The app remembers all these settings, so on the next start you only press the Start button.
 
 ---
 
 ## Part E - Demo script (~10 min)
 
-Do the scenarios in this order. After each one, **Laptop 3 (or 1) reads the *Received*
-table aloud**, Laptop 2 reads its *Captured sessions* line. Take a screenshot of each for the
-paper (Table IV) and slides.
+Do the scenarios in this order. Laptop 2 sets the mode **before** the sender clicks.
+After each one, read the **Inbox** row aloud (green *Verified* or red *Blocked + reason*) and take a
+screenshot for Table IV of the paper and slide 9.
 
-| # | Laptop 2 (MITM) sets mode | Who sends | How | Expected result |
+| # | Laptop 2 mode | Who sends | How | Expected result |
 |---|---|---|---|---|
-| 1 | **Pass** | Laptop 1 | **Test tone** (quick connectivity check) | L3: *Verified and decrypted*, tone plays |
-| 2 | **Pass** | Laptop 1 | Duration **60**, **Record & send**, speak for 1 min | L3 plays your voice; L2 logs `pass: captured ... ~60 s audio` |
-| 3 | **Pass** | Laptop 3 | Duration 60, **Record & send** (reply) | L1 plays it → **both directions work** |
-| 4 | Pass | - | L2 clicks **Analyze traffic** | entropy ≈ 7.99 bits/byte, chi-square *looks random*, 0 repeated blocks, est. length ≈ 60 s. Open captures → play `ciphertext_as_audio.wav`: pure noise |
-| 5 | Pass | - | L2 clicks **Brute force (10 s)** | ~1-2 million keys tried, *key found: no*, ~10^63-10^64 years |
-| 6 | **Tamper** | Laptop 1 | Test tone or short recording | L3: *Blocked · IntegrityError: HMAC mismatch* |
-| 7 | **Replay** | Laptop 1 | Test tone | L3: 1 × *Verified*, 1 × *Blocked · ReplayError* |
-| 8 | **Inject** | Laptop 1 | Test tone | L3: 1 × *Verified*, 1 × *Blocked · IntegrityError* |
+| 1 | **Pass** | Laptop 1 | **Test tone** | L3: *Verified*, tone plays |
+| 2 | **Pass** | Laptop 1 | Duration **60 s** → **Record & send**, talk for a minute | L3 plays your voice; L2 *Captured sessions* shows ~1.9 MB |
+| 3 | **Pass** | Laptop 3 | 60 s → **Record & send** (reply) | L1 plays it → **both directions work** |
+| 4 | Pass | - | L2 **Analyze traffic** | tiles: entropy ≈ 8.0000, chi-square under 293, 0 repeated blocks, length ≈ 60 s; histogram is flat. **Captures** → play `ciphertext_as_audio.wav`: pure noise |
+| 5 | Pass | - | L2 **Brute force 10 s** | keys/s and ~10^64 years; key not found |
+| 6 | **Tamper** | Laptop 1 | Test tone | L3: *Blocked · IntegrityError: HMAC mismatch* |
+| 7 | **Replay** | Laptop 1 | Test tone | L3: one *Verified* + one *Blocked · ReplayError* |
+| 8 | **Inject** | Laptop 1 | Test tone | L3: one *Verified* + one *Blocked · IntegrityError* |
 | 9 | **Key swap** | Laptop 1 | Test tone | L3: *Blocked · HandshakeError: signature check failed* |
-| 10 | Pass | - | L2 clicks **Replay session** | L3: *Blocked · HandshakeError* (old handshake, new challenge) |
-| 11 | **Tamper** | Laptop 3 | Test tone | L1: *Blocked* → **reverse direction is protected too** |
-| 12 | **Drop** | Laptop 1 | Test tone | Nothing arrives at L3 (denial of service), nothing forged accepted |
+| 10 | Pass | - | L2 **Replay session** | L3: *Blocked · HandshakeError* (old handshake, new challenge) |
+| 11 | **Tamper** | Laptop 3 | Test tone | L1: *Blocked* → reverse direction is protected too |
+| 12 | **Drop** | Laptop 1 | Test tone | nothing arrives at L3 (denial of service), nothing forged accepted |
 | 13 | **Pass** | Laptop 1 | Test tone | works again - the system recovers |
-
-Tips:
-- The attack mode applies to the **next** connection, so set it **before** the sender clicks.
-- Use **Test tone** for attack scenarios: fast, no microphone noise. Use real 60 s voice for 2 and 3
-  (the rubric asks for ~1 minute voice messages).
 
 ### Who says what (rough script)
 - **Laptop 1:** "I record one minute of voice. Before it leaves my laptop it is encrypted with AES-256,
-  tagged with HMAC-SHA256, and the keys are signed with my RSA key."
+  tagged with HMAC-SHA256, and the session keys are signed with my RSA key."
 - **Laptop 2:** "I am the attacker. All traffic goes through me. Passively I see only random bytes
-  (show analysis + noise WAV). Actively I try to flip, replay, inject and swap keys."
-- **Laptop 3:** "Every packet is checked before decrypting. Here you can see each attack blocked,
-  with the exact reason, while real messages still play."
+  (show the tiles, the flat histogram and the noise WAV). Actively I flip, replay, inject and swap keys."
+- **Laptop 3:** "Every packet is checked before decrypting. Each attack shows up as Blocked with the exact
+  reason, while real messages still play."
 
 ---
 
 ## Part F - After the demo
 
-1. Laptop 2: **Open captures** → copy the `captures/` folder (raw frames, `analysis.txt`,
-   `ciphertext_histogram.png`, `ciphertext_as_audio.wav`) for the report.
-2. Fill **Table IV** in `docs/SecureVoice_IEEE_Paper.docx` and the *[add live results]* box on
-   slide 9 of `docs/SecureVoice_Presentation.pptx`.
-3. Optional: re-run the statistics on your real recording:
-   `python docs/experiments.py --wav inbox/<a received message>.wav`
+1. Laptop 2: **Captures** → copy the folder (raw frames, `analysis.txt`, histogram, `ciphertext_as_audio.wav`).
+2. Fill **Table IV** in `docs/SecureVoice_IEEE_Paper.docx` and the *[add live results]* box on slide 9.
 
 ---
 
@@ -174,20 +145,15 @@ Tips:
 
 | Symptom | Fix |
 |---|---|
-| `send failed: timed out` / `connection refused` | Wrong IP or port; L2 not started; firewall; different networks. Ping first. |
-| L2 log: `cannot reach <ip>:12347` | The *destination* laptop is not started or its firewall blocks 12347. |
-| `REJECTED handshake ... signature check failed` with MITM in **Pass** | Wrong public key loaded: check *Peer public key* and compare fingerprints again. |
-| `Cannot listen on port 12347` | Another copy of the app is already running - close it. |
-| `Key file not found` | Run the GUI from inside the project folder, and generate keys / copy the peer's `_public.pem` into `keys/`. |
-| `playback failed` / no sound | Check speaker/headphones; the message is still in the `inbox/` folder (**Open inbox**). |
-| Recording is silent | Microphone permission for desktop apps (Windows privacy settings) / wrong default input device. |
-| GUI does not open: `No module named tkinter` | Windows/macOS: reinstall Python from python.org with tcl/tk. Linux: `sudo apt install python3-tk`. |
+| Activity: `send failed: timed out` / `refused` | Wrong IP or port; Laptop 2 not started; firewall; different networks. Ping first. |
+| Laptop 2 Activity: `cannot reach <ip>:12347` | The destination laptop has not clicked *Start listening*, or its firewall blocks it. |
+| *Blocked · HandshakeError* while Laptop 2 is in **Pass** | Wrong peer key imported. Re-import and compare fingerprints. |
+| `Cannot listen on port 12347` | SecureVoice is already open in another window: close it. |
+| `Key file not found` | Generate keys for this laptop and **Import…** the peer's public key. |
+| No sound | Check the speaker; messages are still saved: **Open** in the Inbox card. |
+| Recording is silent | Microphone permission for desktop apps / wrong default input device in Windows sound settings. |
+| Window too big / too small | The app scales itself to the screen; you can also maximise or resize it. |
+| Self-test fails on *audio library loads* | Audio drivers missing; everything except recording still works (use **Send WAV file**). |
 
-Command-line fallback (same features, no GUI):
-```bash
-python -m securevoice.mitm --laptop1 <L1_IP> --laptop3 <L3_IP>          # Laptop 2
-python -m securevoice.cli run --name laptop3 --peer-pub keys/laptop1_public.pem --peer-host <L2_IP> --peer-port 12348 --play   # Laptop 3
-python -m securevoice.cli run --name laptop1 --peer-pub keys/laptop3_public.pem --peer-host <L2_IP> --peer-port 12347 --play   # Laptop 1
-```
-In the MITM terminal type `tamper`, `replay`, `inject`, `keyswap`, `drop`, `pass`, `analyze`,
-`bruteforce`, `resend`, `status`.
+Developers can still run everything from source (`python -m securevoice.gui`, the command-line
+`securevoice.cli` / `securevoice.mitm`); see the README.

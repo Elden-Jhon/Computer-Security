@@ -35,17 +35,21 @@ BYTES_PER_SECOND = 16000 * 2           # 16 kHz, 16-bit mono (see audio.py)
 
 
 # ------------------------------------------------------------ statistics
+def _counts(data: bytes):
+    import numpy as np
+    return np.bincount(np.frombuffer(data, dtype=np.uint8), minlength=256)
+
+
 def shannon_entropy(data: bytes) -> float:
     """Bits of information per byte (8.0 = perfectly random)."""
     if not data:
         return 0.0
     n = len(data)
-    return -sum(c / n * math.log2(c / n) for c in Counter(data).values())
+    return -sum(int(c) / n * math.log2(int(c) / n) for c in _counts(data) if c)
 
 
 def byte_histogram(data: bytes) -> list[int]:
-    counts = Counter(data)
-    return [counts.get(i, 0) for i in range(256)]
+    return [int(c) for c in _counts(data)]
 
 
 def chi_square_uniform(data: bytes) -> float:

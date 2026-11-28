@@ -3,3 +3,5 @@ pytest>=8.0
 numpy>=1.26
 sounddevice>=0.4
 matplotlib>=3.8      # optional: charts (MITM histogram, docs/experiments.py)
+customtkinter==5.2.2   # modern GUI
+Pillow>=10.0          # icons in the GUI

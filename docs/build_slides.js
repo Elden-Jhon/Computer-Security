@@ -158,7 +158,7 @@ const sci = (x) => { const [m, e] = x.toExponential(1).split("e"); return [m, Nu
       "TCP sockets, port 12347; MITM relays 12348 back",
       "Each laptop listens and sends in separate threads: full duplex",
       "Every connection: own challenge, own session keys",
-      "Python 3, cryptography, sounddevice, tkinter GUI",
+      "Python 3 app shipped as one .exe: no installs on the laptops",
     ], { fontSize: 14 }),
   ], { x: 9.5, y: 1.75, w: 3.0, h: 4.7, fontSize: 14 });
   s.addNotes("Both endpoints send to the MITM laptop. It forwards port 12347 to Laptop 3 and port 12348 to Laptop 1, so it sees and can attack both directions.");

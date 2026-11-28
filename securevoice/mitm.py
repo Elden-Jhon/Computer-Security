@@ -93,6 +93,9 @@ class MITM:
         self._lock = threading.Lock()
         self.sessions: list[Session] = []
         self._evil_key = generate_rsa_keypair()        # the attacker's own RSA key
+        self.last_analysis: ca.Analysis | None = None    # for the GUI
+        self.last_ciphertext: bytes = b""
+        self.last_bruteforce: ca.BruteForceResult | None = None
 
     # ------------------------------------------------------------ control
     @property
@@ -282,6 +285,7 @@ class MITM:
         if not packets:
             return ["no voice packets captured yet"]
         result = ca.analyze_packets(packets)
+        self.last_analysis = result
         handshakes = [s.first(HANDSHAKE) for s in sessions if s.first(HANDSHAKE)]
         lines = ["== Passive attack report =="] + result.lines() + [
             f"RSA handshakes seen      : {len(handshakes)} x {len(handshakes[0]) if handshakes else 0} B "
@@ -290,6 +294,7 @@ class MITM:
             "only size/timing metadata leaks."]
         out = save_dir or (sessions[-1].path or self._capture_dir)
         ct = ca.parse_packet(packets[-1]).ciphertext
+        self.last_ciphertext = ct
         (Path(out) / "ciphertext_as_audio.wav").write_bytes(ca.ciphertext_as_wav(ct))
         if ca.save_histogram(None, ct, Path(out) / "ciphertext_histogram.png"):
             lines.append(f"saved histogram + ciphertext_as_audio.wav in {out}")
@@ -298,14 +303,15 @@ class MITM:
             self.log(line)
         return lines
 
-    def bruteforce(self, seconds: float = 10.0) -> list[str]:
+    def bruteforce(self, seconds: float = 10.0, on_progress=None) -> list[str]:
         s = self.last_session()
         if not s:
             return ["no voice packets captured yet"]
         pkt = ca.parse_packet(s.messages()[-1])
         self.log(f"bruteforce: trying random AES-256 keys for {seconds:.0f} s "
                  "(test: first block must decrypt to 'RIFF....WAVE')")
-        r = ca.bruteforce_aes256(pkt.iv, pkt.ciphertext, seconds)
+        r = ca.bruteforce_aes256(pkt.iv, pkt.ciphertext, seconds, on_progress)
+        self.last_bruteforce = r
         lines = [f"bruteforce: {r.tried:,} keys in {r.seconds:.1f} s = {r.rate:,.0f} keys/s",
                  f"bruteforce: key found: {'YES' if r.found_key else 'no'}",
                  f"bruteforce: expected time for 2^256 keys at this speed: {r.years_full_keyspace:.2e} years"]

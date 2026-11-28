@@ -10,3 +10,10 @@ captures/
 inbox/
 securevoice_gui.json
 node_modules/
+build/
+dist/
+.build-venv/
+packaging/SecureVoice.ico
+packaging/SecureVoice.icns
+packaging/SecureVoice.png
+selftest.txt

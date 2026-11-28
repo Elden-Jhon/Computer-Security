@@ -39,7 +39,12 @@ securevoice/
   audio.py           record / play / test-tone WAV
   keygen.py          RSA key pair per laptop
   cli.py             command-line app for Laptop 1 / Laptop 3
-  gui.py             desktop GUI (tkinter) for the endpoints and the MITM
+  gui.py             desktop app (CustomTkinter): role picker, endpoint and MITM views
+  selftest.py        built-in end-to-end check (SecureVoice --selftest)
+  paths.py           where keys / inbox / captures are stored
+  icons.py           app icons drawn with Pillow
+packaging/           PyInstaller spec, icon, build_windows.bat, build.sh
+.github/workflows/   builds the Windows / macOS / Linux executables
   mitm.py            Laptop 2: relay + passive and active attacks
   cryptanalysis.py   entropy, chi-square, pattern, brute-force, traffic analysis
   demo_local.py      one-machine demo of the layers and 3 attacks
@@ -53,7 +58,31 @@ docs/
 keys/                RSA keys (private keys are git-ignored)
 ```
 
-## Quick start
+## Download and run (no Python needed)
+
+SecureVoice ships as **one executable file** with Python and every library inside it.
+
+1. Open the repository's **Releases** page (or the latest run under **Actions → build-executables
+   → Artifacts**) and download `SecureVoice-Windows.zip` (or `-macOS.zip` / `-Linux.tar.gz`).
+2. Unzip and double-click **SecureVoice.exe**. Windows SmartScreen may say *"Windows protected your PC"*
+   because the file is not code-signed: click **More info → Run anyway**. On macOS: right-click → **Open**.
+3. Choose **Voice endpoint** (Laptop 1 / 3) or **Man in the middle** (Laptop 2).
+   **Run self-test** on the start screen checks the whole system on that laptop in ~15 seconds.
+
+Keys, received messages and captures are stored in a `SecureVoice` folder in your home folder
+(for example `C:\Users\<you>\SecureVoice`). The **Data folder** button opens it.
+
+### Building the executable
+
+GitHub builds it automatically: every push to `main` runs `.github/workflows/build.yml` on Windows,
+macOS and Linux, runs the tests, builds with PyInstaller, runs the built app's `--selftest`, and
+uploads the result. Pushing a tag (`git tag v1.0 && git push origin v1.0`) also attaches the files
+to a GitHub Release.
+
+To build by hand: `packaging\build_windows.bat` on Windows, `packaging/build.sh` on macOS/Linux
+(only the person building needs Python). PyInstaller can only build for the OS it runs on.
+
+## Quick start (from source)
 
 ```bash
 git clone https://github.com/Marwan-Ismail13/Computer-Security
@@ -63,8 +92,9 @@ pip install -r requirements.txt
 
 python -m pytest -q                  # 47 tests
 python -m securevoice.demo_local     # see encryption + attacks being blocked
-python -m securevoice.gui            # endpoint app (Laptop 1 / Laptop 3)
-python -m securevoice.gui --mitm     # attacker app (Laptop 2)
+python -m securevoice.gui            # desktop app (role picker)
+python -m securevoice.gui --mitm     # straight to the attacker view (Laptop 2)
+python -m securevoice.selftest       # 3-node self-test incl. every attack
 ```
 
 ## Running on the 3 laptops
@@ -98,7 +128,8 @@ the other laptop's port 12347 and attacks in the selected mode
 - [x] TCP networking with framing, both directions, replay-proof handshake
 - [x] Audio record / play (`sounddevice`) and command-line app
 - [x] Related articles (12 references in the paper)
-- [x] GUI (`tkinter`) for endpoints and MITM
+- [x] GUI (CustomTkinter, light/dark) for endpoints and MITM
+- [x] Standalone executables (PyInstaller) for Windows, macOS, Linux + built-in self-test
 - [x] Integration tests (20 cases, incl. 3-node source → MITM → destination)
 - [x] MITM laptop: passive attack (sniffing, statistics, pattern, brute force, traffic analysis)
 - [x] MITM laptop: active attack (tamper, replay, inject, key swap, session replay, drop)
