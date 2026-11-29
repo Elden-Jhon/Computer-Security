@@ -682,39 +682,22 @@ class MitmView(View):
         self._main()
         self.logs = [self.log]
         self.log.add(f"captures folder: {captures_dir()}")
-        self.after(500, self._detect)                 # auto-detect the two laptops on open
 
     def _sidebar(self, cfg):
-        s = self.side_section(2, "Devices on the hotspot")
-        self.b_detect = button(s, self.f, "Detect devices", lambda: self._detect(), height=32)
-        self.b_detect.grid(row=0, column=0, sticky="ew")
-        self.detect_note = ctk.CTkLabel(s, text="Press Detect, or edit the IPs by hand.", font=self.f.tiny,
-                                        text_color=MUTED, justify="left", anchor="w", wraplength=240)
-        self.detect_note.grid(row=1, column=0, sticky="w", pady=(6, 2))
+        s = self.side_section(2, "Relay targets")
         self.entries = {}
         defaults = {"mitm_port": "12347", "mitm_back_port": "12348"}
         for i, (key, label) in enumerate((("mitm_l1", "Laptop 1 IP"), ("mitm_l3", "Laptop 3 IP"),
                                           ("mitm_port", "Port  L1 → L3"), ("mitm_back_port", "Port  L3 → L1"))):
-            field_label(s, self.f, label).grid(row=2 + i * 2, column=0, sticky="w", pady=(8, 0))
+            field_label(s, self.f, label).grid(row=i * 2, column=0, sticky="w", pady=(8, 0))
             e = entry(s, self.f, "", str(cfg.get(key, defaults.get(key, ""))))
-            e.grid(row=3 + i * 2, column=0, sticky="ew", pady=(4, 0))
+            e.grid(row=i * 2 + 1, column=0, sticky="ew", pady=(4, 0))
             self.entries[key] = e
         self.b_start = button(s, self.f, "Start relay", self._start, primary=True)
-        self.b_start.grid(row=11, column=0, sticky="ew", pady=(16, 0))
-        ctk.CTkLabel(s, text="Both laptops send to THIS laptop's IP.\nThe two laptop IPs are detected for you.",
-                     font=self.f.tiny, text_color=MUTED, justify="left").grid(row=12, column=0, sticky="w", pady=(8, 0))
-
-    def _detect(self):
-        if self.mitm:
-            return
-        self.b_detect.configure(state="disabled", text="Scanning…")
-        self.detect_note.configure(text="Looking for the other two laptops on the hotspot…")
-
-        def work():
-            from .mitm import discover_lan_peers
-            peers, info = discover_lan_peers()
-            self.q.put(("detect", peers, info))
-        threading.Thread(target=work, daemon=True).start()
+        self.b_start.grid(row=8, column=0, sticky="ew", pady=(16, 0))
+        ctk.CTkLabel(s, text="Enter the two laptops' IP addresses manually. Both endpoints send to this laptop's IP.",
+                     font=self.f.tiny, text_color=MUTED, justify="left", wraplength=240).grid(
+                         row=9, column=0, sticky="w", pady=(8, 0))
 
     def _main(self):
         self.header("Attack console", "Relay the traffic between Laptop 1 and Laptop 3, then try to break it")
@@ -808,7 +791,7 @@ class MitmView(View):
             port, back = int(self.entries["mitm_port"].get()), int(self.entries["mitm_back_port"].get())
             mode = next(m[0] for m in MODES if m[1] == self.seg.get())
             self.mitm = MITM(build_routes(l1, l3, port, back), mode, capture_dir=captures_dir(),
-                             on_event=lambda t: self.q.put(("log", t)), auto_peers=[l1, l3])
+                             on_event=lambda t: self.q.put(("log", t)))
             self.mitm.start()
         except Exception as exc:
             self.mitm = None
@@ -898,24 +881,6 @@ class MitmView(View):
             self._show_analysis()
         elif kind == "brute":
             self._show_brute()
-        elif kind == "detect":
-            self._show_detect(item[1], item[2])
-
-    def _show_detect(self, peers, info):
-        self.b_detect.configure(state="normal", text="Rescan")
-        own, gw = info.get("own") or "?", info.get("gateway") or "?"
-        for key, ip in zip(("mitm_l1", "mitm_l3"), peers):
-            self.entries[key].delete(0, "end")
-            self.entries[key].insert(0, ip)
-        if len(peers) >= 2:
-            self.detect_note.configure(text=f"This laptop: {own}\nFound the two laptops: {peers[0]}, {peers[1]}")
-            self.log.add(f"detected peers {peers[0]} and {peers[1]} (gateway {gw})")
-        elif len(peers) == 1:
-            self.detect_note.configure(text=f"This laptop: {own}\nFound only {peers[0]} — start the other "
-                                             "laptop and press Rescan.")
-        else:
-            self.detect_note.configure(text=f"This laptop: {own}\nNo other laptops found yet — make sure both "
-                                             "are on the hotspot, then Rescan (or type the IPs).")
 
     def tick(self):
         if self.bf_running:

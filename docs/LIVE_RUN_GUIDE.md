@@ -80,9 +80,9 @@ Start **Laptop 2 first**, then Laptop 3, then Laptop 1.
 
 ### Laptop 2 - Man in the middle
 1. Open SecureVoice → **Man in the middle**.
-2. Sidebar *Devices on the hotspot*: the app **auto-detects the other two laptops** and fills in
-   *Laptop 1 IP* and *Laptop 3 IP* for you (start the other two laptops first, then press **Rescan**
-   if needed). You can still type the IPs by hand. Leave the ports at **12347** and **12348**.
+2. In the *Relay targets* sidebar, manually enter Laptop 1 and Laptop 3's IPv4 addresses. On Windows,
+   run `ipconfig` on each laptop and use its IPv4 address. Leave the ports at **12347** and **12348**.
+   The relay does not scan the network; only the addresses you enter are used as targets.
 3. Attack mode **Pass**, then **Start relay**. The badge turns amber: *Relaying :12347 and :12348*.
 
 ### Laptop 3 - destination

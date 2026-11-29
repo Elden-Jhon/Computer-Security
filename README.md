@@ -102,8 +102,8 @@ python -m securevoice.selftest       # 3-node self-test incl. every attack
 Full walkthrough for each of the three people: **[docs/LIVE_RUN_GUIDE.md](docs/LIVE_RUN_GUIDE.md)**.
 
 In short: Laptops 1 and 3 generate keys in the GUI, swap `*_public.pem` files and compare
-fingerprints aloud. Laptop 2 starts the MITM relay; it **auto-detects the other two laptops**
-on the hotspot, so the IPs are filled in for you (editable, with a Rescan button). Laptop 1 sends to
+fingerprints aloud. Laptop 2 starts the MITM relay and manually enters the IP addresses for Laptops 1
+and 3 (on Windows, run `ipconfig` on each laptop to find its IPv4 address). Laptop 1 sends to
 `<Laptop 2 IP>:12347` and Laptop 3 sends to `<Laptop 2 IP>:12348`; the MITM forwards each to
 the other laptop and attacks in the selected mode (pass, tamper, replay, inject, key swap, drop).
 
@@ -145,7 +145,6 @@ Each endpoint picks one of two modes, under *Security* (both laptops must choose
 - [x] MITM laptop: passive attack (sniffing, statistics, pattern, brute force, traffic analysis)
 - [x] MITM laptop: active attack (tamper, replay, inject, key swap, session replay, drop)
 - [x] Selectable security: full 3 layers vs single AES-only layer (passphrase), for comparison
-- [x] MITM auto-detects the two laptops on the hotspot (no manual IP entry)
 - [ ] Final test on 3 laptops with 1 minute voice messages (see docs/LIVE_RUN_GUIDE.md)
 - [x] PowerPoint (10 slides) and IEEE-format paper (fill in live results + partner name)
 - [ ] Submit 2 days before the discussion
