@@ -13,22 +13,29 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from .crypto_layers import (CryptoError, IntegrityError, ReplayError,
-                            SecureReceiver, SecureSender, accept_handshake,
-                            create_handshake)
-from .protocol import (CHALLENGE, HANDSHAKE, MESSAGE, ConnectionClosed,
+from .crypto_layers import (SALT_LEN, AesOnlyReceiver, AesOnlySender, CryptoError,
+                            IntegrityError, ReplayError, SecureReceiver,
+                            SecureSender, accept_handshake, create_handshake,
+                            derive_key_from_passphrase)
+from .protocol import (AES_HELLO, CHALLENGE, HANDSHAKE, MESSAGE, ConnectionClosed,
                        ProtocolError, read_frame, write_frame)
 
 CHALLENGE_LEN = 16
+
+FULL = "full"          # three layers: RSA + AES + HMAC
+AES_ONLY = "aes"       # single layer: AES-256-CBC with a passphrase-derived key
 
 
 class Node:
     def __init__(self, my_private, peer_public, listen_host: str = "0.0.0.0",
                  listen_port: int = 12347, inbox: str | Path = "inbox",
                  on_message: Callable[[Path, bytes], None] | None = None,
-                 on_event: Callable[[str], None] | None = None):
+                 on_event: Callable[[str], None] | None = None,
+                 mode: str = FULL, passphrase: str = ""):
         self._private = my_private
         self._peer_public = peer_public
+        self.mode = mode                 # FULL or AES_ONLY; chosen in the GUI
+        self.passphrase = passphrase     # used only in AES_ONLY mode
         self._host, self._port_req = listen_host, listen_port
         self._inbox = Path(inbox)
         self._on_message = on_message or (lambda path, data: None)
@@ -75,12 +82,19 @@ class Node:
             try:
                 challenge = os.urandom(CHALLENGE_LEN)
                 write_frame(conn, CHALLENGE, challenge)
-                ftype, hs = read_frame(conn)
-                if ftype != HANDSHAKE:
-                    raise ProtocolError("expected HANDSHAKE frame")
-                keys = accept_handshake(hs, self._private, self._peer_public, challenge)
-                receiver = SecureReceiver(keys)
-                self._on_event(f"handshake OK with {who}")
+                ftype, first = read_frame(conn)
+                if ftype == HANDSHAKE:                        # full 3-layer mode
+                    keys = accept_handshake(first, self._private, self._peer_public, challenge)
+                    receiver = SecureReceiver(keys)
+                    self._on_event(f"handshake OK with {who} (3-layer mode)")
+                elif ftype == AES_HELLO:                      # single-layer AES-only mode
+                    if len(first) != SALT_LEN:
+                        raise ProtocolError("bad AES_HELLO salt length")
+                    key = derive_key_from_passphrase(self.passphrase, first)
+                    receiver = AesOnlyReceiver(key)
+                    self._on_event(f"AES-only session with {who} (1-layer mode, no integrity check)")
+                else:
+                    raise ProtocolError("expected HANDSHAKE or AES_HELLO frame")
                 while True:
                     try:
                         ftype, payload = read_frame(conn)
@@ -118,6 +132,12 @@ class Node:
             ftype, challenge = read_frame(s)
             if ftype != CHALLENGE:
                 raise ProtocolError("expected CHALLENGE frame")
-            keys, hs = create_handshake(self._private, self._peer_public, challenge)
-            write_frame(s, HANDSHAKE, hs)
-            write_frame(s, MESSAGE, SecureSender(keys).encrypt(data))
+            if self.mode == AES_ONLY:                         # single layer: AES only
+                salt = os.urandom(SALT_LEN)
+                key = derive_key_from_passphrase(self.passphrase, salt)
+                write_frame(s, AES_HELLO, salt)
+                write_frame(s, MESSAGE, AesOnlySender(key).encrypt(data))
+            else:                                             # full three layers
+                keys, hs = create_handshake(self._private, self._peer_public, challenge)
+                write_frame(s, HANDSHAKE, hs)
+                write_frame(s, MESSAGE, SecureSender(keys).encrypt(data))

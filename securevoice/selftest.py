@@ -71,6 +71,32 @@ def run() -> tuple[bool, list[str]]:
     finally:
         m.stop(); l1.stop(); l3.stop()
 
+    # ---- single-layer (AES-only) mode: delivers, but tampering is NOT detected
+    try:
+        from .node import AES_ONLY
+        a1, a3 = generate_rsa_keypair(), generate_rsa_keypair()
+        agot, aev = [], []
+        ar = Node(a3, a1.public_key(), "127.0.0.1", 0, tmp / "ain3",
+                  on_message=lambda p, d: agot.append(d), on_event=aev.append,
+                  mode=AES_ONLY, passphrase="selftest-pass")
+        at = Node(a1, a3.public_key(), "127.0.0.1", 0, tmp / "ain1", on_event=lambda e: None,
+                  mode=AES_ONLY, passphrase="selftest-pass")
+        ar.start(); at.start()
+        am = MITM([Route("L1->L3", 0, "127.0.0.1", ar.port)], bind_host="127.0.0.1",
+                  capture_dir=tmp / "acap", on_event=lambda e: None)
+        am.start()
+        wav = make_test_wav(2)
+        at.send("127.0.0.1", am.routes[0].port, wav)
+        check("AES-only mode delivers the message", wait(lambda: agot == [wav]))
+        am.mode = "tamper"
+        at.send("127.0.0.1", am.routes[0].port, make_test_wav(2))
+        got_bad = wait(lambda: len(agot) == 2)
+        check("AES-only: tampering is NOT detected (expected weakness)",
+              got_bad and agot[1] != make_test_wav(2) and not any("REJECTED" in e for e in aev))
+        am.stop(); ar.stop(); at.stop()
+    except Exception as exc:
+        check("AES-only mode", False, repr(exc))
+
     try:
         import sounddevice as sd
         devs = sd.query_devices()

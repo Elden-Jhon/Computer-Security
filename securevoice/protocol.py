@@ -4,7 +4,12 @@ Frame types of one secure session (receiver = server, sender = client):
 
     server -> client   CHALLENGE   16 random bytes (fresh per connection)
     client -> server   HANDSHAKE   RSA-wrapped session keys + signature (see crypto_layers)
-    client -> server   MESSAGE     one encrypted+authenticated packet (repeatable)
+    client -> server   MESSAGE     one encrypted packet (repeatable)
+
+The first client->server frame tells the receiver which security mode is in use:
+a HANDSHAKE frame means the full 3-layer mode; an AES_HELLO frame (carrying the
+PBKDF2 salt) means the single-layer AES-only mode.  In AES-only mode the MESSAGE
+frames carry no HMAC tag (see crypto_layers.AesOnlySender).
 """
 from __future__ import annotations
 
@@ -14,6 +19,7 @@ import struct
 CHALLENGE = 1
 HANDSHAKE = 2
 MESSAGE = 3
+AES_HELLO = 4          # single-layer mode: payload = PBKDF2 salt (16 bytes)
 
 HEADER = struct.Struct(">BI")
 MAX_FRAME = 64 * 1024 * 1024          # 64 MB: far above 1 minute of WAV audio

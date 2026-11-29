@@ -15,7 +15,7 @@ from pathlib import Path
 
 from . import audio
 from .crypto_layers import fingerprint, load_private_key, load_public_key
-from .node import Node
+from .node import AES_ONLY, FULL, Node
 
 
 def main() -> None:
@@ -29,13 +29,25 @@ def main() -> None:
     r.add_argument("--listen-port", type=int, default=12347)
     r.add_argument("--inbox", default="inbox")
     r.add_argument("--play", action="store_true", help="play received messages")
+    r.add_argument("--mode", choices=["full", "aes"], default="full",
+                   help="full = 3 layers (default); aes = single AES-256-CBC layer (needs --passphrase)")
+    r.add_argument("--passphrase", default="", help="shared passphrase for --mode aes (same on both laptops)")
     args = ap.parse_args()
 
-    me = load_private_key(Path("keys") / f"{args.name}_private.pem")
-    peer = load_public_key(args.peer_pub)
-    print("my public key fingerprint  :", fingerprint(me.public_key()))
-    print("peer public key fingerprint:", fingerprint(peer))
-    print("(compare these with the other laptop out-of-band!)")
+    mode = AES_ONLY if args.mode == "aes" else FULL
+    if mode == AES_ONLY and not args.passphrase:
+        ap.error("--mode aes requires --passphrase")
+    me = peer = None
+    try:
+        me = load_private_key(Path("keys") / f"{args.name}_private.pem")
+        peer = load_public_key(args.peer_pub)
+        print("my public key fingerprint  :", fingerprint(me.public_key()))
+        print("peer public key fingerprint:", fingerprint(peer))
+        print("(compare these with the other laptop out-of-band!)")
+    except FileNotFoundError:
+        if mode == FULL:
+            raise
+        print("AES-only mode: running without RSA keys (key comes from the passphrase)")
 
     def on_message(path, data):
         if args.play:
@@ -44,8 +56,10 @@ def main() -> None:
             except Exception as exc:        # no speaker / bad wav must not kill the listener
                 print("playback failed:", exc)
 
-    node = Node(me, peer, listen_port=args.listen_port, inbox=args.inbox, on_message=on_message)
+    node = Node(me, peer, listen_port=args.listen_port, inbox=args.inbox, on_message=on_message,
+                mode=mode, passphrase=args.passphrase)
     node.start()
+    print(f"security mode: {'AES-only (1 layer)' if mode == AES_ONLY else 'full (3 layers)'}")
 
     def send(data: bytes):
         try:

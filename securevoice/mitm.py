@@ -25,23 +25,28 @@ Other commands:
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import os
+import re
 import socket
 import struct
+import subprocess
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
 from . import cryptanalysis as ca
 from .crypto_layers import create_handshake, generate_rsa_keypair
-from .protocol import (CHALLENGE, HANDSHAKE, MESSAGE, ConnectionClosed,
+from .protocol import (AES_HELLO, CHALLENGE, HANDSHAKE, MESSAGE, ConnectionClosed,
                        ProtocolError, read_frame, write_frame)
 
 MODES = ("pass", "tamper", "replay", "inject", "keyswap", "drop")
-FRAME_NAMES = {CHALLENGE: "CHALLENGE", HANDSHAKE: "HANDSHAKE", MESSAGE: "MESSAGE"}
+FRAME_NAMES = {CHALLENGE: "CHALLENGE", HANDSHAKE: "HANDSHAKE", MESSAGE: "MESSAGE",
+               AES_HELLO: "AES_HELLO"}
 
 
 @dataclass
@@ -81,8 +86,12 @@ class Session:
 class MITM:
     def __init__(self, routes: list[Route], mode: str = "pass",
                  bind_host: str = "0.0.0.0", capture_dir: str | Path = "captures",
-                 on_event: Callable[[str], None] | None = None):
+                 on_event: Callable[[str], None] | None = None,
+                 auto_peers: list[str] | None = None):
         self.routes = routes
+        # When auto_peers holds the two laptops' IPs, every connection is forwarded
+        # to whichever peer is NOT the source - so the MITM needs no fixed targets.
+        self.auto_peers = list(auto_peers) if auto_peers else None
         self._bind_host = bind_host
         self._capture_dir = Path(capture_dir)
         self._on_event = on_event or (lambda text: print(text, flush=True))
@@ -143,14 +152,22 @@ class MITM:
                 break
             threading.Thread(target=self._relay, args=(conn, addr, route), daemon=True).start()
 
+    def _target_for(self, source_ip: str) -> str | None:
+        """Auto mode: forward to whichever known peer is not the source."""
+        if not self.auto_peers:
+            return None
+        others = [p for p in self.auto_peers if p != source_ip]
+        return others[0] if others else None
+
     def _relay(self, conn: socket.socket, addr, route: Route) -> None:
         sess = Session(route.name, f"{addr[0]}:{addr[1]}")
         mode = self.mode                                  # one mode per session
-        self.log(f"{route.name}: connection from {sess.client} (mode {mode})")
+        target_host = self._target_for(addr[0]) or route.target_host
+        self.log(f"{route.name}: connection from {sess.client} (mode {mode}) -> {target_host}")
         try:
-            up = socket.create_connection((route.target_host, route.target_port), timeout=10)
+            up = socket.create_connection((target_host, route.target_port), timeout=10)
         except OSError as exc:
-            self.log(f"{route.name}: cannot reach {route.target_host}:{route.target_port}: {exc}")
+            self.log(f"{route.name}: cannot reach {target_host}:{route.target_port}: {exc}")
             conn.close()
             return
         conn.settimeout(120)
@@ -263,17 +280,24 @@ class MITM:
         if not s:
             return "nothing recorded yet"
         route = next(r for r in self.routes if r.name == s.route)
-        with socket.create_connection((route.target_host, route.target_port), timeout=10) as c:
+        target_host = self._target_for(s.client.split(":")[0]) or route.target_host
+        with socket.create_connection((target_host, route.target_port), timeout=10) as c:
             c.settimeout(10)
             _, fresh = read_frame(c)
             old = s.first(CHALLENGE) or b""
-            write_frame(c, HANDSHAKE, s.first(HANDSHAKE))
+            if s.first(HANDSHAKE) is not None:               # full mode: replay the signed handshake
+                write_frame(c, HANDSHAKE, s.first(HANDSHAKE))
+            elif s.first(AES_HELLO) is not None:             # AES-only mode: replay the salt
+                write_frame(c, AES_HELLO, s.first(AES_HELLO))
             for m in s.messages():
                 write_frame(c, MESSAGE, m)
             time.sleep(0.3)
+        outcome = ("destination should reject it (challenge changed)"
+                   if s.first(HANDSHAKE) is not None else
+                   "no challenge/signature in 1-layer mode, so this replay is accepted")
         msg = (f"resend: replayed recorded session from {s.client} to "
-               f"{route.target_host}:{route.target_port} (old challenge {old.hex()[:8]}..., "
-               f"new challenge {fresh.hex()[:8]}...) - destination should reject it")
+               f"{target_host}:{route.target_port} (old challenge {old.hex()[:8]}..., "
+               f"new challenge {fresh.hex()[:8]}...) - {outcome}")
         self.log(msg)
         return msg
 
@@ -321,6 +345,96 @@ class MITM:
 
 
 # ---------------------------------------------------------------- command line
+# ---------------------------------------------------------------- auto IP discovery
+# On the mobile hotspot the three laptops (and the phone) are the only devices.
+# This finds the OTHER two laptops so the MITM operator does not type their IPs.
+# It uses ARP, not ping: a host answers ARP at layer 2 even when its firewall
+# drops ping, which Windows laptops do by default.  Nothing here intercepts or
+# spoofs traffic - the endpoints still connect to the MITM by their own config.
+_IP_RE = r"(\d{1,3}(?:\.\d{1,3}){3})"
+_MAC_RE = r"([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}"
+
+
+def _run(cmd: list[str]) -> str:
+    kwargs: dict = {}
+    if os.name == "nt":
+        kwargs["creationflags"] = 0x08000000          # CREATE_NO_WINDOW: no console flash
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=6, **kwargs).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def own_ip() -> str | None:
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("8.8.8.8", 80))                    # no packet is sent; just picks the interface
+        return s.getsockname()[0]
+    except OSError:
+        try:
+            return socket.gethostbyname(socket.gethostname())
+        except OSError:
+            return None
+    finally:
+        s.close()
+
+
+def default_gateway() -> str | None:
+    """The hotspot/phone's IP, so we can leave it out of the laptop list."""
+    if os.name == "nt":
+        gws = re.findall(r"Default Gateway[ .]*: ?" + _IP_RE, _run(["ipconfig"]))
+        return gws[-1] if gws else None
+    out = (_run(["ip", "route", "show", "default"]) or _run(["route", "-n", "get", "default"])
+           or _run(["netstat", "-rn"]))
+    m = re.search(r"(?:via|gateway:)\s+" + _IP_RE, out) or re.search(r"^default\s+" + _IP_RE, out, re.M)
+    return m.group(1) if m else None
+
+
+def _poke(ip: str) -> None:
+    try:                                              # a tiny UDP datagram forces ARP resolution
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.settimeout(0.2)
+        s.sendto(b"\x00", (ip, 9))
+        s.close()
+    except OSError:
+        pass
+
+
+def _arp_table() -> dict[str, str]:
+    out = _run(["arp", "-a"]) or _run(["ip", "neigh"])
+    table: dict[str, str] = {}
+    for line in out.splitlines():
+        if "incomplete" in line.lower() or "failed" in line.lower():
+            continue
+        ipm, macm = re.search(_IP_RE, line), re.search(_MAC_RE, line)
+        if ipm and macm:
+            mac = macm.group(0).lower()
+            if not mac.startswith(("ff", "01:00:5e", "01-00-5e", "33:33", "33-33")):
+                table[ipm.group(1)] = mac
+    return table
+
+
+def discover_lan_peers() -> tuple[list[str], dict]:
+    """Return ([other laptop IPs], info).  info has own/gateway for display."""
+    me, gw = own_ip(), default_gateway()
+    info = {"own": me, "gateway": gw}
+    if not me:
+        return [], info
+    try:
+        net = ipaddress.ip_network(me + "/24", strict=False)
+    except ValueError:
+        return [], info
+    hosts = {str(h) for h in net.hosts()}
+    with ThreadPoolExecutor(max_workers=64) as ex:
+        list(ex.map(_poke, sorted(hosts)))
+    time.sleep(0.4)
+    table = _arp_table()
+    peers = sorted((ip for ip in table if ip in hosts and ip != me and ip != gw),
+                   key=lambda ip: tuple(int(o) for o in ip.split(".")))
+    info["seen"] = sorted(table)
+    return peers, info
+
+
 def build_routes(laptop1: str, laptop3: str, port: int = 12347, back_port: int = 12348,
                  endpoint_port: int = 12347) -> list[Route]:
     return [Route("L1->L3", port, laptop3, endpoint_port),
@@ -329,8 +443,10 @@ def build_routes(laptop1: str, laptop3: str, port: int = 12347, back_port: int =
 
 def main() -> None:
     ap = argparse.ArgumentParser(prog="securevoice.mitm", description=__doc__.split("\n\n")[0])
-    ap.add_argument("--laptop1", required=True, help="IP of Laptop 1 (source)")
-    ap.add_argument("--laptop3", required=True, help="IP of Laptop 3 (destination)")
+    ap.add_argument("--auto", action="store_true",
+                    help="auto-detect the two laptops on the hotspot (instead of --laptop1/--laptop3)")
+    ap.add_argument("--laptop1", help="IP of Laptop 1 (source); omit with --auto")
+    ap.add_argument("--laptop3", help="IP of Laptop 3 (destination); omit with --auto")
     ap.add_argument("--port", type=int, default=12347, help="MITM port for L1 -> L3 traffic")
     ap.add_argument("--back-port", type=int, default=12348, help="MITM port for L3 -> L1 traffic")
     ap.add_argument("--endpoint-port", type=int, default=12347, help="port the laptops listen on")
@@ -338,8 +454,20 @@ def main() -> None:
     ap.add_argument("--captures", default="captures")
     args = ap.parse_args()
 
-    mitm = MITM(build_routes(args.laptop1, args.laptop3, args.port, args.back_port,
-                             args.endpoint_port), args.mode, capture_dir=args.captures)
+    auto_peers = None
+    l1, l3 = args.laptop1, args.laptop3
+    if args.auto or not (l1 and l3):
+        print("detecting the other laptops on the hotspot ...")
+        peers, info = discover_lan_peers()
+        print(f"  this laptop: {info.get('own')}   gateway: {info.get('gateway')}")
+        print(f"  found: {peers or 'nothing - start the laptops, or pass --laptop1/--laptop3'}")
+        if len(peers) >= 2:
+            l1, l3, auto_peers = peers[0], peers[1], peers[:2]
+    if not (l1 and l3):
+        ap.error("could not auto-detect both laptops; pass --laptop1 and --laptop3")
+
+    mitm = MITM(build_routes(l1, l3, args.port, args.back_port, args.endpoint_port),
+                args.mode, capture_dir=args.captures, auto_peers=auto_peers)
     mitm.start()
     print("Attack modes" + __doc__.split("Attack modes")[1])
     try:

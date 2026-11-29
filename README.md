@@ -102,10 +102,21 @@ python -m securevoice.selftest       # 3-node self-test incl. every attack
 Full walkthrough for each of the three people: **[docs/LIVE_RUN_GUIDE.md](docs/LIVE_RUN_GUIDE.md)**.
 
 In short: Laptops 1 and 3 generate keys in the GUI, swap `*_public.pem` files and compare
-fingerprints aloud. Laptop 2 starts the MITM relay with both IPs. Laptop 1 sends to
+fingerprints aloud. Laptop 2 starts the MITM relay; it **auto-detects the other two laptops**
+on the hotspot, so the IPs are filled in for you (editable, with a Rescan button). Laptop 1 sends to
 `<Laptop 2 IP>:12347` and Laptop 3 sends to `<Laptop 2 IP>:12348`; the MITM forwards each to
-the other laptop's port 12347 and attacks in the selected mode
-(pass, tamper, replay, inject, key swap, drop).
+the other laptop and attacks in the selected mode (pass, tamper, replay, inject, key swap, drop).
+
+### Security modes (on each endpoint)
+
+Each endpoint picks one of two modes, under *Security* (both laptops must choose the same one):
+
+- **Full · 3 layers** (default) — RSA-2048 key exchange + AES-256-CBC + HMAC-SHA256. Every attack is
+  detected and rejected.
+- **AES only · 1 layer** — just AES-256-CBC, with the key derived from a shared passphrase (PBKDF2);
+  no RSA and no HMAC. The message stays secret from an eavesdropper, but there is no integrity or
+  authenticity, so a man in the middle can tamper, inject or replay **undetected**. This mode exists to
+  show, side by side, why the three layers are needed. From the CLI: `--mode aes --passphrase "<words>"`.
 
 ## MITM attacks
 
@@ -133,6 +144,8 @@ the other laptop's port 12347 and attacks in the selected mode
 - [x] Integration tests (20 cases, incl. 3-node source → MITM → destination)
 - [x] MITM laptop: passive attack (sniffing, statistics, pattern, brute force, traffic analysis)
 - [x] MITM laptop: active attack (tamper, replay, inject, key swap, session replay, drop)
+- [x] Selectable security: full 3 layers vs single AES-only layer (passphrase), for comparison
+- [x] MITM auto-detects the two laptops on the hotspot (no manual IP entry)
 - [ ] Final test on 3 laptops with 1 minute voice messages (see docs/LIVE_RUN_GUIDE.md)
 - [x] PowerPoint (10 slides) and IEEE-format paper (fill in live results + partner name)
 - [ ] Submit 2 days before the discussion

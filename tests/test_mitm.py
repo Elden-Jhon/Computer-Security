@@ -149,3 +149,20 @@ def test_drop_is_a_denial_of_service_not_a_breach(lab):
     time.sleep(0.5)
     assert lab.got3 == []                          # message lost (DoS) ...
     assert not any("received" in e for e in lab.ev3)   # ... but nothing forged accepted
+
+
+# ---- auto IP discovery helpers ----------------------------------------------
+def test_auto_target_forwards_to_the_other_peer():
+    from securevoice.mitm import build_routes
+    m = MITM(build_routes("10.0.0.2", "10.0.0.3"), auto_peers=["10.0.0.2", "10.0.0.3"],
+             bind_host="127.0.0.1")
+    assert m._target_for("10.0.0.2") == "10.0.0.3"
+    assert m._target_for("10.0.0.3") == "10.0.0.2"
+    assert MITM(build_routes("a", "b"), bind_host="127.0.0.1")._target_for("10.0.0.2") is None
+
+
+def test_discover_lan_peers_runs_without_error():
+    from securevoice.mitm import discover_lan_peers
+    peers, info = discover_lan_peers()
+    assert isinstance(peers, list) and isinstance(info, dict)
+    assert "own" in info and "gateway" in info

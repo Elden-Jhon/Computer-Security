@@ -207,3 +207,71 @@ class SecureReceiver:
             raise IntegrityError("bad padding") from exc
         self._last_seq = seq                                 # only after full success
         return plaintext
+
+
+# ============================================================================
+# Single-layer mode: AES-256-CBC ONLY (deliberately weaker, for the demo)
+# ============================================================================
+# This is the "pick one layer" option.  It keeps ONLY the simplest encryption
+# layer - AES-256-CBC - and drops the RSA handshake (Layer 1) and the HMAC
+# (Layer 3).  The AES key is derived from a passphrase that both laptops type,
+# so no key travels on the wire.
+#
+# The point is the contrast in the live demo: confidentiality still holds
+# (an eavesdropper sees only random bytes), but with no HMAC there is NO
+# integrity or authenticity - a man in the middle can flip bits, inject or
+# replay packets and the receiver CANNOT tell.  Never use this mode for real
+# secrets; it exists to show why the three layers together are needed.
+
+PBKDF2_ITERATIONS = 200_000
+SALT_LEN = 16
+
+
+def derive_key_from_passphrase(passphrase: str, salt: bytes) -> bytes:
+    """Turn a shared passphrase into a 256-bit AES key (PBKDF2-HMAC-SHA256)."""
+    from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+    if not passphrase:
+        raise HandshakeError("a passphrase is required for single-layer (AES-only) mode")
+    kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=AES_KEY_LEN, salt=salt,
+                     iterations=PBKDF2_ITERATIONS)
+    return kdf.derive(passphrase.encode("utf-8"))
+
+
+class AesOnlySender:
+    """Single layer: encrypt with AES-256-CBC and a fresh IV. No seq, no HMAC."""
+
+    def __init__(self, enc_key: bytes):
+        self._enc_key = enc_key
+
+    def encrypt(self, plaintext: bytes) -> bytes:
+        iv = os.urandom(IV_LEN)
+        padder = sym_padding.PKCS7(algorithms.AES.block_size).padder()
+        padded = padder.update(plaintext) + padder.finalize()
+        encryptor = Cipher(algorithms.AES(self._enc_key), modes.CBC(iv)).encryptor()
+        return iv + encryptor.update(padded) + encryptor.finalize()
+
+
+class AesOnlyReceiver:
+    """Single layer: AES-256-CBC decrypt with NO integrity check.
+
+    There is no HMAC, so a tampered or forged packet is NOT rejected: it simply
+    decrypts to different bytes.  If even the PKCS7 padding survives the change
+    (the usual case when the tampered byte is not in the final block) the
+    receiver accepts the corrupted message without any warning - exactly the
+    weakness this mode is meant to show.
+    """
+
+    def __init__(self, enc_key: bytes):
+        self._enc_key = enc_key
+
+    def decrypt(self, packet: bytes) -> bytes:
+        if len(packet) < IV_LEN + BLOCK or (len(packet) - IV_LEN) % BLOCK:
+            raise IntegrityError("packet too short or not block aligned")
+        iv, ciphertext = packet[:IV_LEN], packet[IV_LEN:]
+        decryptor = Cipher(algorithms.AES(self._enc_key), modes.CBC(iv)).decryptor()
+        padded = decryptor.update(ciphertext) + decryptor.finalize()
+        unpadder = sym_padding.PKCS7(algorithms.AES.block_size).unpadder()
+        try:
+            return unpadder.update(padded) + unpadder.finalize()
+        except ValueError:
+            return padded                 # corrupted padding: accept the garbage, no integrity

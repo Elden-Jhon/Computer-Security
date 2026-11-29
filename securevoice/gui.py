@@ -29,10 +29,13 @@ from PIL import Image
 from . import audio, icons
 from .crypto_layers import (fingerprint, generate_rsa_keypair, load_private_key,
                             load_public_key, save_private_key, save_public_key)
+from .node import AES_ONLY, FULL, Node
 from .paths import (captures_dir, data_dir, inbox_dir, keys_dir, open_folder,
                     settings_file)
 
 APP = "SecureVoice"
+SEC_FULL = "Full · 3 layers"
+SEC_AES = "AES only · 1 layer"
 
 # ------------------------------------------------------------------ palette (light, dark)
 BG = ("#f4f6f9", "#0b0f14")
@@ -312,8 +315,28 @@ class EndpointView(View):
     def _main(self, cfg):
         self.header("Secure voice messages", "RSA-2048 key transport  ·  AES-256-CBC  ·  HMAC-SHA256")
 
+        sec = Card(self.main, self.f, "Security", "Both laptops must choose the same option")
+        sec.grid(row=1, column=0, sticky="ew")
+        sb0 = sec.body
+        sb0.columnconfigure(1, weight=1)
+        self.sec = ctk.CTkSegmentedButton(sb0, values=[SEC_FULL, SEC_AES], font=self.f.button, height=34,
+                                          command=lambda _: self._on_mode(), selected_color=("#0d9488", "#0f766e"),
+                                          selected_hover_color=ACCENT_HOVER, unselected_color=FIELD,
+                                          unselected_hover_color=BORDER, fg_color=FIELD, text_color=TEXT)
+        self.sec.set(SEC_AES if cfg.get("mode", FULL) == AES_ONLY else SEC_FULL)
+        self.sec.grid(row=0, column=0, columnspan=2, sticky="w")
+        self.pass_wrap = ctk.CTkFrame(sb0, fg_color="transparent")
+        self.pass_wrap.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(10, 0))
+        self.pass_wrap.columnconfigure(1, weight=1)
+        field_label(self.pass_wrap, self.f, "Passphrase").grid(row=0, column=0, sticky="w", padx=(0, 10))
+        self.e_pass = entry(self.pass_wrap, self.f, "same words on both laptops", cfg.get("passphrase", ""), width=280)
+        self.e_pass.grid(row=0, column=1, sticky="ew")
+        self.sec_note = ctk.CTkLabel(sb0, text="", font=self.f.small, text_color=MUTED, anchor="w",
+                                     justify="left", wraplength=820)
+        self.sec_note.grid(row=2, column=0, columnspan=2, sticky="w", pady=(8, 0))
+
         c = Card(self.main, self.f, "Connection")
-        c.grid(row=1, column=0, sticky="ew")
+        c.grid(row=2, column=0, sticky="ew", pady=(14, 0))
         b = c.body
         b.columnconfigure(0, weight=3)
         b.columnconfigure(1, weight=2)
@@ -338,11 +361,11 @@ class EndpointView(View):
         self.b_start.grid(row=1, column=4, padx=(14, 0), pady=(4, 0))
 
         mid = ctk.CTkFrame(self.main, fg_color="transparent")
-        mid.grid(row=2, column=0, sticky="nsew", pady=14)
+        mid.grid(row=3, column=0, sticky="nsew", pady=14)
         mid.columnconfigure(0, weight=2, uniform="m")
         mid.columnconfigure(1, weight=3, uniform="m")
         mid.rowconfigure(0, weight=1)
-        self.main.rowconfigure(2, weight=1)
+        self.main.rowconfigure(3, weight=1)
 
         send = Card(mid, self.f, "Send")
         send.grid(row=0, column=0, sticky="nsew", padx=(0, 7))
@@ -390,9 +413,29 @@ class EndpointView(View):
         self.empty.grid(row=0, column=0, pady=40)
 
         act = Card(self.main, self.f, "Activity")
-        act.grid(row=3, column=0, sticky="ew")
+        act.grid(row=4, column=0, sticky="ew")
         self.log = Log(act.body, self.f, height=96)
         self.log.pack(fill="both", expand=True)
+        self._on_mode()
+
+    # ---- security mode
+    def _mode(self) -> str:
+        return AES_ONLY if self.sec.get() == SEC_AES else FULL
+
+    def _on_mode(self):
+        aes = self._mode() == AES_ONLY
+        for w in self.pass_wrap.winfo_children():
+            try:
+                w.configure(state="normal" if aes else "disabled")
+            except Exception:
+                pass
+        if aes:
+            self.sec_note.configure(text="One layer: AES-256-CBC only, key from the passphrase. "
+                                         "No RSA, no HMAC — a tampered message is NOT detected (the demo contrast). "
+                                         "Keys below are not used.")
+        else:
+            self.sec_note.configure(text="Three layers: RSA-2048 key exchange, AES-256-CBC, HMAC-SHA256. "
+                                         "Every attack is detected and rejected.")
 
     # ---- keys
     def _laptop_name(self) -> str:
@@ -452,34 +495,50 @@ class EndpointView(View):
 
     # ---- start
     def _start(self):
-        from .node import Node
+        mode = self._mode()
+        passphrase = self.e_pass.get()
+        me = peer = None
         try:
-            me = load_private_key(keys_dir() / f"{self._laptop_name()}_private.pem")
-            peer = load_public_key(self._peer_path())
             listen, port = int(self.e_listen.get()), int(self.e_port.get())
             host = self.e_host.get().strip()
             if not host:
                 raise ValueError("Enter the IP address to send to.")
+            if mode == AES_ONLY:
+                if not passphrase:
+                    raise ValueError("Enter a passphrase for AES-only mode (the same on both laptops).")
+                try:                                  # keys are optional in AES-only mode
+                    me = load_private_key(keys_dir() / f"{self._laptop_name()}_private.pem")
+                    peer = load_public_key(self._peer_path())
+                except Exception:
+                    me = peer = None
+            else:
+                me = load_private_key(keys_dir() / f"{self._laptop_name()}_private.pem")
+                peer = load_public_key(self._peer_path())
         except FileNotFoundError as exc:
             return messagebox.showerror(APP, f"Key file not found:\n{exc.filename}\n\nGenerate keys for this laptop "
-                                             "and import the peer's public key.")
+                                             "and import the peer's public key (not needed in AES-only mode).")
         except Exception as exc:
             return messagebox.showerror(APP, str(exc))
         try:
             self.node = Node(me, peer, listen_port=listen, inbox=inbox_dir(),
                              on_message=lambda p, d: self.q.put(("msg", p, d)),
-                             on_event=lambda t: self.q.put(("event", t)))
+                             on_event=lambda t: self.q.put(("event", t)),
+                             mode=mode, passphrase=passphrase)
             self.node.start()
         except OSError as exc:
             self.node = None
             return messagebox.showerror(APP, f"Cannot listen on port {listen}:\n{exc}")
         save_settings({"name": self._laptop_name(), "peer_pub": str(self._peer_path()), "peer_host": host,
-                       "peer_port": port, "listen_port": listen})
-        self.l_fp_me.configure(text=short_fp(fingerprint(me.public_key())))
-        self.l_fp_peer.configure(text=short_fp(fingerprint(peer)))
-        self.set_status(f"Listening on :{self.node.port}", "ok")
-        self.log.add(f"listening on port {self.node.port}; sending to {host}:{port}")
-        for w in (self.b_start, self.b_keys, self.b_import, self.e_name, self.e_peer, self.e_listen):
+                       "peer_port": port, "listen_port": listen, "mode": mode, "passphrase": passphrase})
+        if me is not None:
+            self.l_fp_me.configure(text=short_fp(fingerprint(me.public_key())))
+            self.l_fp_peer.configure(text=short_fp(fingerprint(peer)))
+        label = "Listening (AES-only, 1 layer)" if mode == AES_ONLY else "Listening (3 layers)"
+        self.set_status(f"{label} :{self.node.port}", "ok" if mode == FULL else "warn")
+        self.log.add(f"listening on port {self.node.port}; sending to {host}:{port}; "
+                     f"mode = {'AES-only (1 layer)' if mode == AES_ONLY else 'full (3 layers)'}")
+        for w in (self.b_start, self.b_keys, self.b_import, self.e_name, self.e_peer, self.e_listen,
+                  self.sec, self.e_pass):
             w.configure(state="disabled")
         self.b_start.configure(text="Listening")
         self._busy(False)
@@ -623,21 +682,39 @@ class MitmView(View):
         self._main()
         self.logs = [self.log]
         self.log.add(f"captures folder: {captures_dir()}")
+        self.after(500, self._detect)                 # auto-detect the two laptops on open
 
     def _sidebar(self, cfg):
-        s = self.side_section(2, "Relay")
+        s = self.side_section(2, "Devices on the hotspot")
+        self.b_detect = button(s, self.f, "Detect devices", lambda: self._detect(), height=32)
+        self.b_detect.grid(row=0, column=0, sticky="ew")
+        self.detect_note = ctk.CTkLabel(s, text="Press Detect, or edit the IPs by hand.", font=self.f.tiny,
+                                        text_color=MUTED, justify="left", anchor="w", wraplength=240)
+        self.detect_note.grid(row=1, column=0, sticky="w", pady=(6, 2))
         self.entries = {}
-        for i, (key, label, ph, default) in enumerate((
-                ("mitm_l1", "Laptop 1 IP", "192.168.43.20", ""), ("mitm_l3", "Laptop 3 IP", "192.168.43.30", ""),
-                ("mitm_port", "Port  L1 → L3", "12347", "12347"), ("mitm_back_port", "Port  L3 → L1", "12348", "12348"))):
-            field_label(s, self.f, label).grid(row=i * 2, column=0, sticky="w", pady=(0 if i == 0 else 8, 0))
-            e = entry(s, self.f, ph, str(cfg.get(key, default)))
-            e.grid(row=i * 2 + 1, column=0, sticky="ew", pady=(4, 0))
+        defaults = {"mitm_port": "12347", "mitm_back_port": "12348"}
+        for i, (key, label) in enumerate((("mitm_l1", "Laptop 1 IP"), ("mitm_l3", "Laptop 3 IP"),
+                                          ("mitm_port", "Port  L1 → L3"), ("mitm_back_port", "Port  L3 → L1"))):
+            field_label(s, self.f, label).grid(row=2 + i * 2, column=0, sticky="w", pady=(8, 0))
+            e = entry(s, self.f, "", str(cfg.get(key, defaults.get(key, ""))))
+            e.grid(row=3 + i * 2, column=0, sticky="ew", pady=(4, 0))
             self.entries[key] = e
         self.b_start = button(s, self.f, "Start relay", self._start, primary=True)
-        self.b_start.grid(row=9, column=0, sticky="ew", pady=(16, 0))
-        ctk.CTkLabel(s, text="Laptop 1 and Laptop 3 both send to\nthis laptop's IP address.",
-                     font=self.f.tiny, text_color=MUTED, justify="left").grid(row=10, column=0, sticky="w", pady=(8, 0))
+        self.b_start.grid(row=11, column=0, sticky="ew", pady=(16, 0))
+        ctk.CTkLabel(s, text="Both laptops send to THIS laptop's IP.\nThe two laptop IPs are detected for you.",
+                     font=self.f.tiny, text_color=MUTED, justify="left").grid(row=12, column=0, sticky="w", pady=(8, 0))
+
+    def _detect(self):
+        if self.mitm:
+            return
+        self.b_detect.configure(state="disabled", text="Scanning…")
+        self.detect_note.configure(text="Looking for the other two laptops on the hotspot…")
+
+        def work():
+            from .mitm import discover_lan_peers
+            peers, info = discover_lan_peers()
+            self.q.put(("detect", peers, info))
+        threading.Thread(target=work, daemon=True).start()
 
     def _main(self):
         self.header("Attack console", "Relay the traffic between Laptop 1 and Laptop 3, then try to break it")
@@ -731,7 +808,7 @@ class MitmView(View):
             port, back = int(self.entries["mitm_port"].get()), int(self.entries["mitm_back_port"].get())
             mode = next(m[0] for m in MODES if m[1] == self.seg.get())
             self.mitm = MITM(build_routes(l1, l3, port, back), mode, capture_dir=captures_dir(),
-                             on_event=lambda t: self.q.put(("log", t)))
+                             on_event=lambda t: self.q.put(("log", t)), auto_peers=[l1, l3])
             self.mitm.start()
         except Exception as exc:
             self.mitm = None
@@ -821,6 +898,24 @@ class MitmView(View):
             self._show_analysis()
         elif kind == "brute":
             self._show_brute()
+        elif kind == "detect":
+            self._show_detect(item[1], item[2])
+
+    def _show_detect(self, peers, info):
+        self.b_detect.configure(state="normal", text="Rescan")
+        own, gw = info.get("own") or "?", info.get("gateway") or "?"
+        for key, ip in zip(("mitm_l1", "mitm_l3"), peers):
+            self.entries[key].delete(0, "end")
+            self.entries[key].insert(0, ip)
+        if len(peers) >= 2:
+            self.detect_note.configure(text=f"This laptop: {own}\nFound the two laptops: {peers[0]}, {peers[1]}")
+            self.log.add(f"detected peers {peers[0]} and {peers[1]} (gateway {gw})")
+        elif len(peers) == 1:
+            self.detect_note.configure(text=f"This laptop: {own}\nFound only {peers[0]} — start the other "
+                                             "laptop and press Rescan.")
+        else:
+            self.detect_note.configure(text=f"This laptop: {own}\nNo other laptops found yet — make sure both "
+                                             "are on the hotspot, then Rescan (or type the IPs).")
 
     def tick(self):
         if self.bf_running:

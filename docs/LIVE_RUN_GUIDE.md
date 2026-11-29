@@ -80,18 +80,23 @@ Start **Laptop 2 first**, then Laptop 3, then Laptop 1.
 
 ### Laptop 2 - Man in the middle
 1. Open SecureVoice → **Man in the middle**.
-2. Sidebar *Relay*: *Laptop 1 IP*, *Laptop 3 IP*; leave the ports at **12347** (L1 → L3) and **12348** (L3 → L1).
+2. Sidebar *Devices on the hotspot*: the app **auto-detects the other two laptops** and fills in
+   *Laptop 1 IP* and *Laptop 3 IP* for you (start the other two laptops first, then press **Rescan**
+   if needed). You can still type the IPs by hand. Leave the ports at **12347** and **12348**.
 3. Attack mode **Pass**, then **Start relay**. The badge turns amber: *Relaying :12347 and :12348*.
 
 ### Laptop 3 - destination
 1. **Voice endpoint**, name `laptop3` (keys already made, peer key imported).
-2. *Connection*: **Send to (IP)** = **Laptop 2's IP**, **Port 12348**, **Listen 12347**.
-3. **Start listening** → green badge *Listening on :12347*. Leave **Auto-play** on.
+2. *Security*: choose **Full · 3 layers** for the main demo (both laptops must choose the same option;
+   the single-layer option is used later in Part E).
+3. *Connection*: **Send to (IP)** = **Laptop 2's IP**, **Port 12348**, **Listen 12347**.
+4. **Start listening** → green badge *Listening on :12347*. Leave **Auto-play** on.
 
 ### Laptop 1 - source
 1. **Voice endpoint**, name `laptop1`.
-2. *Connection*: **Send to (IP)** = **Laptop 2's IP**, **Port 12347**, **Listen 12347**.
-3. **Start listening**.
+2. *Security*: **Full · 3 layers** (same as Laptop 3).
+3. *Connection*: **Send to (IP)** = **Laptop 2's IP**, **Port 12347**, **Listen 12347**.
+4. **Start listening**.
 
 ### Laptops 1 and 3 - compare fingerprints (out of band)
 Laptop 1 reads its **Mine** fingerprint aloud (4 short lines); Laptop 3 checks it matches its
@@ -123,6 +128,26 @@ screenshot for Table IV of the paper and slide 9.
 | 11 | **Tamper** | Laptop 3 | Test tone | L1: *Blocked* → reverse direction is protected too |
 | 12 | **Drop** | Laptop 1 | Test tone | nothing arrives at L3 (denial of service), nothing forged accepted |
 | 13 | **Pass** | Laptop 1 | Test tone | works again - the system recovers |
+
+### Part E2 - One layer vs three (the security-mode comparison)
+
+This shows *why* the three layers matter. You switch both endpoints to the single AES-only layer and
+repeat a tamper attack - this time it is **not** caught.
+
+1. On **both** Laptop 1 and Laptop 3: click **Switch role → Voice endpoint** (to unlock the fields),
+   set *Security* to **AES only · 1 layer**, type the **same passphrase** on both (e.g. `seminar-demo-2026`),
+   then **Start listening** again. The status badge now reads *Listening (AES-only, 1 layer)*.
+   (No key files or fingerprints are needed in this mode - the key comes from the passphrase.)
+2. Laptop 2 stays as it is (the attacker does not know or care which mode is used).
+
+| # | Laptop 2 mode | Who sends | Expected result |
+|---|---|---|---|
+| 14 | **Pass** | Laptop 1 (test tone) | L3: *Verified*, plays - confidentiality still works (eavesdropper on L2 sees only random bytes; **Analyze traffic** still shows entropy ≈ 8) |
+| 15 | **Tamper** | Laptop 1 (test tone) | L3: **accepts the message** (plays corrupted audio), **no Blocked row** - with no HMAC the change is undetected |
+| 16 | **Replay** | Laptop 1 (test tone) | L3: accepts **both** copies - no sequence/MAC to catch the replay |
+
+Point to make: single-layer AES keeps the message *secret* but gives no *integrity* or *authenticity*.
+Then switch both endpoints back to **Full · 3 layers** and show the same attacks being blocked again.
 
 ### Who says what (rough script)
 - **Laptop 1:** "I record one minute of voice. Before it leaves my laptop it is encrypted with AES-256,
